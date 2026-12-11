@@ -22,7 +22,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "string.h"
+#include "morse.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -32,6 +32,15 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+/* Message and speed. MORSE_UNIT_MS = 1200 / words-per-minute (PARIS timing). */
+#ifndef MORSE_MESSAGE
+#define MORSE_MESSAGE "OMAR"
+#endif
+#ifndef MORSE_UNIT_MS
+#define MORSE_UNIT_MS 500u              /* 2.4 WPM, as in the demo video */
+#endif
+#define MORSE_END_HOLD_MS 3000u         /* red LED after each full message */
+#define MORSE_REPEAT_GAP_MS 2000u       /* pause before the message repeats */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -64,9 +73,15 @@ void MX_USB_HOST_Process(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-void out_dot (int unit_of_time);
-void out_dash(int unit_of_time);
-void out_spacing(int unit_of_time, int time_spacing);
+/* Drives the green LED (PD12) for one key-down / key-up interval. */
+static void led_emit(void *ctx, int on, uint32_t units)
+{
+  (void)ctx;
+  HAL_GPIO_WritePin(MORSE_OUT_LED_GPIO_Port, MORSE_OUT_LED_Pin,
+                    on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  HAL_Delay(units * MORSE_UNIT_MS);
+  HAL_GPIO_WritePin(MORSE_OUT_LED_GPIO_Port, MORSE_OUT_LED_Pin, GPIO_PIN_RESET);
+}
 /* USER CODE END 0 */
 
 /**
@@ -77,44 +92,6 @@ int main(void)
 {
   /* USER CODE BEGIN 1 */
 
-	//Defining the Morse-Code Code for A-Z in English Morse-Code.
-	//0=dot,1=dash,read right-to-left
-	const unsigned long a_table[36] =
-	{
-		0b110100,		//A
-		0b1100000001,	//B
-		0b1100010001,	//C
-		0b11000001,		//D
-		0b1100,		//E
-		0b1100010000,	//F
-		0b11000101,		//G
-		0b1100000000,	//H
-		0b110000,		//I
-		0b1101010100,	//J
-		0b11010001,		//K
-		0b1100000100,	//L
-		0b110101,		//M
-		0b110001,		//N
-		0b11010101,		//O
-		0b1100010100,	//P
-		0b1101000101,	//Q
-		0b11000100,		//R
-		0b11000000,		//S
-		0b1101,			//T
-		0b11010000,		//U
-		0b1101000000,	//V
-		0b11010100,		//W
-		0b1101000001,	//X
-		0b1101010001,	//Y
-		0b1100000101,	//Z
-	};
-
-	//NOTE: ONLY UPPERCASE ONLY MESSAGES
-	char msg[] = "OMAR";
-	int  msglen = strlen(msg);
-	int morse_time_unit = 500;
-	int word_spacing_time_scale = 7;
-	int letter_spacing_time_scale = 3;
 
   /* USER CODE END 1 */
 
@@ -152,52 +129,12 @@ int main(void)
     MX_USB_HOST_Process();
 
     /* USER CODE BEGIN 3 */
-    //initial delay before transmitting code
-    HAL_Delay(500);
-
-	int i = 0;
-	int k = 0;
-	for (i = 0; i <= msglen; i++){
-		if (msg[i] == '\0') {
-			// if the current character has ended then exit.
-			// ending indicated by 10seconds of RED LED (PD14)
-			HAL_GPIO_WritePin(MORSE_STRING_END_GPIO_Port, MORSE_STRING_END_Pin, GPIO_PIN_SET);
-			HAL_Delay(10000);
-			HAL_GPIO_WritePin(GPIOD, GPIO_PIN_14, GPIO_PIN_RESET);
-			break;
-		}else if (msg[i] == ' '){
-			// if the current character has space, wait word-spacing time units
-			out_spacing(morse_time_unit, word_spacing_time_scale);
-		}else{
-			// if the current character is A~Z, translate to Morse-Code
-			int temp = msg[i]-65;
-			while (1){
-				//0 = dot
-				//1 = dash
-				//F = exit condition
-				int hex_digit = (a_table[temp] & ( 0b11 << 2*k )) >> 2*k;
-				if (hex_digit == 0xf){
-					out_spacing(morse_time_unit,letter_spacing_time_scale);
-					break;
-				}else if (hex_digit == 0b01){
-					//dash flash
-					out_dash(morse_time_unit);
-					//letter spacing
-					out_spacing(morse_time_unit,1);
-				}else if (hex_digit == 0b00){
-					//dot flash
-					out_dot (morse_time_unit);
-					//letter spacing
-					out_spacing(morse_time_unit,1);
-				}else{
-					//there is an error if we are here !!
-					break;
-				}
-				k = k + 1;
-			}
-			k = 0;
-		}
-	}
+    /* Send the message, then hold the red LED (PD14) to mark the end. */
+    morse_encode(MORSE_MESSAGE, led_emit, NULL);
+    HAL_GPIO_WritePin(MORSE_STRING_END_GPIO_Port, MORSE_STRING_END_Pin, GPIO_PIN_SET);
+    HAL_Delay(MORSE_END_HOLD_MS);
+    HAL_GPIO_WritePin(MORSE_STRING_END_GPIO_Port, MORSE_STRING_END_Pin, GPIO_PIN_RESET);
+    HAL_Delay(MORSE_REPEAT_GAP_MS);
   }
   /* USER CODE END 3 */
 }
@@ -446,23 +383,7 @@ static void MX_GPIO_Init(void)
 }
 
 /* USER CODE BEGIN 4 */
-void out_spacing(int unit_of_time, int time_spacing){
-	HAL_Delay(time_spacing * unit_of_time);
-//	return 0;
-};
 
-void out_dot(int unit_of_time){
-	HAL_GPIO_WritePin(MORSE_OUT_LED_GPIO_Port, MORSE_OUT_LED_Pin, GPIO_PIN_SET);
-	HAL_Delay(unit_of_time);//1-time-unit for dot
-	HAL_GPIO_WritePin(MORSE_OUT_LED_GPIO_Port, MORSE_OUT_LED_Pin, GPIO_PIN_RESET);
-//	return 0;
-};
-void out_dash(int unit_of_time){
-	HAL_GPIO_WritePin(MORSE_OUT_LED_GPIO_Port, MORSE_OUT_LED_Pin, GPIO_PIN_SET);
-	HAL_Delay(3 * unit_of_time);//3-time-units for dash
-	HAL_GPIO_WritePin(MORSE_OUT_LED_GPIO_Port, MORSE_OUT_LED_Pin, GPIO_PIN_RESET);
-//	return 0;
-};
 /* USER CODE END 4 */
 
 /**

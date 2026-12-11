@@ -1,0 +1,25 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the GNU Arm toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+      - name: Host unit tests of the Morse encoder
+        run: make test
+      - name: Firmware build
+        run: make -j4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: morse-firmware
+          path: |
+            build/morse.elf
+            build/morse.bin
+            build/morse.hex

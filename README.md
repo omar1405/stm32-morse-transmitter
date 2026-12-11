@@ -1,46 +1,143 @@
-# STM32F4_MorseCode_Transmitter
+# STM32 Morse code transmitter
 
-This is a project that transmits a user string into Morse code, as the output of a (green) LED. A Morse Code is defined as a combination of dots ( . ), represented as OFF LED, and dashes ( - ), represented as ON LED. 
+[![ci](https://github.com/omar1405/stm32-morse-transmitter/actions/workflows/ci.yml/badge.svg)](https://github.com/omar1405/stm32-morse-transmitter/actions/workflows/ci.yml) ![C](https://img.shields.io/badge/C-STM32%20HAL-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-Note: it is planned to add Voice-Control to this design (in progress).
+Firmware for the STM32F407G-DISC1 Discovery board that sends a text message as
+International Morse code on the green LED, then lights the red LED to mark the
+end of the message. The Morse encoder is a small hardware-independent C module
+with host unit tests.
 
-*Used Board: STM32F407VG Discovery Board.
+![LED waveform for OMAR](docs/img/timing_omar.png)
 
-v1.0:
-- Reads a string pre-defined by the user.
-- Only capable of alphabets (A~Z).
-- Operation is terminated whenever '\0' is read, after which another LED (red) is turned on for 10seconds to indicate the end of the message transmission.
+## Demo
 
-The table below shows the used Morse Code and their Hex Form (Message is transmitted from right to left):
-| Character | Morse Code | Hex |
-| --- | --- | --- |
-| A | - . | 0x10 |
-| B | . . . - | 0x0001 |
-| C | . - . - | 0x0101 |
-| D | . . - | 0x001 |
-| E | . | 0x0 |
-| F | . - . . | 0x0100 |
-| G | . - - | 0x011 |
-| H | . . . . | 0bx0000 |
-| I | . . | 0x00 |
-| J | - - - . | 0x1110 |
-| K | - . - | 0x101 |
-| L | . . - . | 0x0010 |
-| M | - - | 0x11 |
-| N | . - | 0x01 |
-| O | - - - | 0x111 |
-| P | . - - . | 0x0110 |
-| Q | - . - - | 0x1011 |
-| R | . - . | 0x010 |
-| S | . . . | 0x000 |
-| T | - | 0x1 |
-| U | - . . | 0x100 |
-| V | - . . . | 0x1000 |
-| W | - - . | 0x110 |
-| X | - . . - | 0x1001 |
-| Y | - - . - | 0x1101 |
-| Z | . . - - | 0x0011 |
+[![Demo video on YouTube](https://img.youtube.com/vi/aDiDqabtmXc/hqdefault.jpg)](https://youtu.be/aDiDqabtmXc)
 
-The Youtube video below shows a working example of the message "OMAR".
+The video shows the 2023 version sending "OMAR". That version used its own
+signalling: LED off for a dot and LED on for a dash. The current firmware uses
+standard ITU timing, where both are LED-on pulses of different lengths, as in the
+waveform above.
 
-[![Youtube Video Link]()](https://youtu.be/aDiDqabtmXc)
+## Features
+
+- Letters A to Z (any case), digits 0 to 9 and common punctuation
+  (`. , ? ' ! / ( ) & : ; = + - _ " @`).
+- ITU-R M.1677-1 timing: dot 1 unit, dash 3 units, 1 unit between the elements
+  of a character, 3 units between characters, 7 units between words.
+- The message and the speed are compile-time settings.
+- The encoder ([`Core/Src/morse.c`](Core/Src/morse.c)) knows nothing about the
+  board. It calls a function for every on or off interval, so the same code runs
+  on the STM32 and in the host tests.
+- Builds with STM32CubeIDE or with `make` and the GNU Arm toolchain. CI builds
+  the firmware and runs the tests on every push.
+
+## How it works
+
+`morse_encode()` walks through the text and calls an *emit* function for each
+interval, with the LED state and the length in units. In `main.c` the emit
+function sets the green LED (PD12) and waits `units × MORSE_UNIT_MS` with
+`HAL_Delay()`. After the message, the red LED (PD14) stays on for 3 seconds, and
+the message repeats 2 seconds later.
+
+```c
+/* main.c, USER CODE sections */
+static void led_emit(void *ctx, int on, uint32_t units)
+{
+  (void)ctx;
+  HAL_GPIO_WritePin(MORSE_OUT_LED_GPIO_Port, MORSE_OUT_LED_Pin,
+                    on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  HAL_Delay(units * MORSE_UNIT_MS);
+}
+
+/* in the main loop */
+morse_encode(MORSE_MESSAGE, led_emit, NULL);
+```
+
+### Settings
+
+| Macro | Default | Description |
+|---|---|---|
+| `MORSE_MESSAGE` | `"OMAR"` | The text to send. |
+| `MORSE_UNIT_MS` | 500 | Length of one unit in ms. Words per minute = 1200 / `MORSE_UNIT_MS`. |
+| `MORSE_END_HOLD_MS` | 3000 | Time the red LED stays on after the message. |
+| `MORSE_REPEAT_GAP_MS` | 2000 | Pause before the message repeats. |
+
+You can also set `MORSE_MESSAGE` and `MORSE_UNIT_MS` on the command line, for
+example `make CFLAGS_EXTRA='-DMORSE_UNIT_MS=120u'` for 10 words per minute.
+
+### Pins
+
+| Pin | Board LED | Use |
+|---|---|---|
+| PD12 | green LD4 | Morse output |
+| PD14 | red LD5 | End of message |
+
+## Building and flashing
+
+### With STM32CubeIDE
+
+Import the folder as an existing project (**File > Import > Existing Projects
+into Workspace**), then build it and run it on the board. The `.ioc` file opens
+in STM32CubeMX. The Morse code lives in `USER CODE` sections, so regenerating the
+code keeps it.
+
+### With make
+
+You need the [GNU Arm toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads)
+(`arm-none-eabi-gcc`) and, to flash, the [stlink tools](https://github.com/stlink-org/stlink).
+
+```bash
+make            # build/morse.elf, build/morse.bin and build/morse.hex
+make flash      # write build/morse.bin to the board with st-flash
+```
+
+## Testing
+
+The host tests in [`tests/test_morse.c`](tests/test_morse.c) need only a C
+compiler. They check the patterns, every timing rule, the handling of spaces
+and unknown characters, the standard word "PARIS" (43 units without the final
+gap), and the exact waveform of "OMAR".
+
+```bash
+make test
+```
+
+```
+PASS: all morse tests
+```
+
+## Repository layout
+
+```
+Core/Inc, Core/Src         application code (main.c, morse.c) and CubeMX-generated files
+Core/Startup               startup code
+Drivers/                   STM32F4 HAL and CMSIS (from STMicroelectronics and Arm)
+Middlewares/, USB_HOST/    USB host stack generated by CubeMX (not used yet)
+tests/                     host unit tests of the encoder
+scripts/                   waveform figure
+*.ioc, .project, .cproject STM32CubeMX and STM32CubeIDE project files
+```
+
+## History
+
+I wrote the first version in 2023 at Universiti Teknologi Malaysia. It supported
+the letters A to Z, stored each character as a bit pattern, and was published as
+`STM32F4_VoiceControlled_MorseCode_Transmitter`. Voice control was planned but
+not finished, which is why the USB host stack is in the project. That version is
+still in this repository under the tag
+[`v1.0-2023`](https://github.com/omar1405/stm32-morse-transmitter/tree/v1.0-2023).
+
+The 2026 version moves the encoder into its own module with ITU timing, digits and
+punctuation, and adds host tests, a `make` build and CI. It also removes the
+build output from the repository. See [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+My code (`morse.c`, `morse.h`, the `USER CODE` sections of `main.c`, the tests
+and the scripts) is under the MIT license; see [LICENSE](LICENSE). The STM32 HAL,
+CMSIS and USB host files are © STMicroelectronics and Arm, under the licenses in
+their folders and file headers.
+
+---
+
+Omar Elsayed · [omarelsayed1.com](https://omarelsayed1.com)

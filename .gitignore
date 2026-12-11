@@ -1,0 +1,22 @@
+# build output
+build/
+Debug/
+Release/
+tests/test_morse
+tests/test_morse.exe
+*.o
+*.d
+*.elf
+*.bin
+*.hex
+*.map
+
+# STM32CubeIDE workspace files
+.metadata/
+*.launch.bak
+
+# editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
